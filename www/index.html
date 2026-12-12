@@ -850,4 +850,484 @@ function renderWithdrawalsList() {
 /* =========================================================
    EXPENSES
 ========================================================= */
+/* =========================================================
+   EXPENSES
+========================================================= */
+function deductCash(amount) {
+  let rem = amount;
+  const fromProfit = Math.min(rem, state.cashBox.profit);
+  state.cashBox.profit -= fromProfit;
+  rem -= fromProfit;
+  if (rem > 0) {
+    const fromExt = Math.min(rem, state.cashBox.external);
+    state.cashBox.external -= fromExt;
+    rem -= fromExt;
+  }
+  return rem;
+}
 
+function submitCatExpense() {
+  const catId = parseInt(document.getElementById('expCatId').value);
+  const amount = parseFloat(document.getElementById('expCatAmount').value);
+  const date = document.getElementById('expCatDate').value || nowLocal();
+  const note = document.getElementById('expCatNote').value.trim();
+
+  const cat = state.categories.find(c => c.id === catId);
+  if (!cat) return toast('الصنف غير موجود', 'error');
+  if (!(amount > 0)) return toast('أدخل مبلغاً صحيحاً', 'error');
+  if (cat.balance < amount) return toast('⛔ رصيد الصنف لا يكفي', 'error');
+
+  cat.balance -= amount;
+  state.expenses.push({ id: uid(), type: 'category', catId, amount, date, note });
+  save();
+  document.getElementById('expCatAmount').value = '';
+  document.getElementById('expCatNote').value = '';
+  renderHome();
+  refreshModal('expenses');
+  toast('تم تسجيل المصروف', 'success');
+}
+
+function submitExtExpense() {
+  const amount = parseFloat(document.getElementById('expExtAmount').value);
+  const date = document.getElementById('expExtDate').value || nowLocal();
+  const note = document.getElementById('expExtNote').value.trim();
+  if (!(amount > 0)) return toast('أدخل مبلغاً صحيحاً', 'error');
+
+  const total = totalCash();
+  if (total < amount) {
+    showSmartSelection(amount - total);
+    return toast('⚠️ الصندوق لا يكفي — اختر أصنافاً للتغطية', 'error');
+  }
+  finalizeExtExpense(amount, date, note);
+}
+
+function showSmartSelection(deficit) {
+  const box = document.getElementById('smartBox');
+  const list = document.getElementById('smartCatsList');
+  box.style.display = 'block';
+  list.innerHTML = state.categories.map(c => `
+    <label style="display:flex;align-items:center;gap:8px;padding:6px;background:var(--card);border-radius:6px;margin-bottom:4px;font-size:13px">
+      <input type="checkbox" class="smart-cat" value="${c.id}" data-balance="${c.balance}">
+      <span><span class="cat-color-dot" style="background:${c.color}"></span>${escapeHtml(c.name)} — ${fmtMoney(c.balance)}</span>
+    </label>
+  `).join('');
+}
+
+function finalizeExtExpense(amount, date, note) {
+  const rem = deductCash(Math.min(amount, totalCash()));
+  if (rem > 0) {
+    const checked = Array.from(document.querySelectorAll('.smart-cat:checked'))
+      .map(el => ({ id: parseInt(el.value), balance: parseFloat(el.dataset.balance) }));
+    let remaining = rem;
+    for (const c of checked) {
+      if (remaining <= 0) break;
+      const cat = state.categories.find(x => x.id === c.id);
+      const take = Math.min(remaining, cat.balance);
+      cat.balance -= take;
+      remaining -= take;
+    }
+    if (remaining > 0) return toast('⛔ لم يتم تغطية العجز بالكامل', 'error');
+  }
+  state.expenses.push({ id: uid(), type: 'external', amount, date, note });
+  save();
+  document.getElementById('expExtAmount').value = '';
+  document.getElementById('expExtNote').value = '';
+  document.getElementById('smartBox').style.display = 'none';
+  renderHome();
+  refreshModal('expenses');
+  toast('تم تسجيل المصروف الخارجي', 'success');
+}
+
+function renderExpensesList() {
+  const el = document.getElementById('expensesList');
+  if (!state.expenses.length) { el.innerHTML = '<div class="empty">لا توجد مصروفات</div>'; return; }
+  el.innerHTML = state.expenses.slice().reverse().map(e => {
+    const cat = e.catId ? state.categories.find(c => c.id === e.catId) : null;
+    const label = e.type === 'category' ? (cat ? cat.name : 'صنف محذوف') : 'خارجي';
+    return `<div class="item">
+      <div class="row1">
+        <span class="name">${e.type === 'category' ? '📦' : '💸'} ${escapeHtml(label)}</span>
+        <span class="amount red">${fmtMoney(e.amount)}</span>
+      </div>
+      <div class="date">${fmtArabicDate(e.date)}</div>
+      ${e.note ? `<div class="meta">📝 ${escapeHtml(e.note)}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+/* =========================================================
+   DEBTS
+========================================================= */
+document.getElementById('debtKind').addEventListener('change', e => {
+  document.getElementById('debtCatWrap').style.display = e.target.value === 'category' ? 'block' : 'none';
+});
+
+function submitDebt() {
+  const direction = document.getElementById('debtDirection').value;
+  const kind = document.getElementById('debtKind').value;
+  const catId = parseInt(document.getElementById('debtCatId').value) || null;
+  const amount = parseFloat(document.getElementById('debtAmount').value);
+  const date = document.getElementById('debtDate').value || nowLocal();
+  const note = document.getElementById('debtNote').value.trim();
+
+  if (!(amount > 0)) return toast('أدخل مبلغاً صحيحاً', 'error');
+  if (kind === 'category' && !catId) return toast('اختر صنفاً', 'error');
+
+  if (direction === 'toMe' && kind === 'personal') {
+    if (totalCash() < amount) return toast('⛔ صندوق النقد لا يكفي', 'error');
+    deductCash(amount);
+  }
+  state.debts.push({
+    id: uid(), direction, kind, amount, paidAmount: 0, catId, date, note
+  });
+  save();
+  document.getElementById('debtAmount').value = '';
+  document.getElementById('debtNote').value = '';
+  renderHome();
+  refreshModal('debts');
+  toast('تمت إضافة الدين', 'success');
+}
+
+function payDebt(id) {
+  const d = state.debts.find(x => x.id === id);
+  if (!d) return;
+  const remain = d.amount - (d.paidAmount || 0);
+  if (remain <= 0) return toast('مدفوع بالكامل', 'error');
+
+  const inputAmt = parseFloat(prompt("أدخل المبلغ المراد سداده (المتبقي: " + fmtMoney(remain) + "):", remain));
+  if (!inputAmt || inputAmt <= 0) return;
+  if (inputAmt > remain) return toast('المبلغ أكبر من المتبقي', 'error');
+
+  const payDate = nowLocal();
+
+  if (d.direction === 'toMe' && d.kind === 'personal') {
+    state.cashBox.external += inputAmt;
+  } else if (d.direction === 'toMe' && d.kind === 'category') {
+    const cat = state.categories.find(c => c.id === d.catId);
+    if (!cat) return toast('الصنف غير موجود', 'error');
+    // معاملة الدفعة كإيداع جديد في الصنف
+    const origProfit = (inputAmt / 10) * (cat.profitPer10 || 0);
+    const savingsPart = origProfit / 5;
+    const netProfit = origProfit - savingsPart;
+    cat.balance += inputAmt - origProfit;
+    state.cashBox.profit += netProfit;
+    state.savings.syp += savingsPart;
+    state.deposits.push({
+      id: uid(), catId: d.catId, amount: inputAmt,
+      origProfit, savings: savingsPart, netProfit,
+      date: payDate, note: 'قسط سداد دين #' + d.id
+    });
+  } else if (d.direction === 'onMe') {
+    if (totalCash() < inputAmt) return toast('⛔ صندوق النقد لا يكفي للسداد', 'error');
+    deductCash(inputAmt);
+  }
+
+  d.paidAmount = (d.paidAmount || 0) + inputAmt;
+  if (d.paidAmount >= d.amount) {
+     d.paidDate = payDate;
+  }
+  
+  save();
+  renderHome();
+  refreshModal('debts');
+  toast('تم تسجيل الدفعة', 'success');
+}
+
+function renderDebtsList() {
+  const el = document.getElementById('debtsList');
+  if (!state.debts.length) { el.innerHTML = '<div class="empty">لا توجد ديون</div>'; return; }
+  
+  el.innerHTML = state.debts.slice().reverse().map(d => {
+    const dirLabel = d.direction === 'toMe' ? 'دين لي' : 'دين عليي';
+    const kindLabel = d.kind === 'personal' ? 'شخصي' : ('صنف: ' + (state.categories.find(c=>c.id===d.catId)?.name || 'محذوف'));
+    const paid = d.paidAmount || 0;
+    const isFullyPaid = paid >= d.amount;
+    const remain = d.amount - paid;
+    
+    return `<div class="item">
+      <div class="row1">
+        <span class="name">
+          <span class="badge ${d.direction==='toMe'?'green':'red'}">${dirLabel}</span>
+          <span class="badge blue">${escapeHtml(kindLabel)}</span>
+          ${isFullyPaid ? '<span class="badge purple">مسدد بالكامل</span>' : ''}
+        </span>
+        <span class="amount ${isFullyPaid?'':'red'}">${fmtMoney(d.amount)}</span>
+      </div>
+      <div class="meta" style="margin-top:4px">المدفوع: <b style="color:var(--green)">${fmtMoney(paid)}</b> | المتبقي: <b style="color:var(--red)">${fmtMoney(remain)}</b></div>
+      <div class="date">${fmtArabicDate(d.date)}</div>
+      ${d.note ? `<div class="meta">📝 ${escapeHtml(d.note)}</div>` : ''}
+      
+      ${!isFullyPaid ? `
+        <div style="margin-top:10px;display:flex;gap:8px;">
+          <input type="number" id="payInput_${d.id}" placeholder="مبلغ الدفعة (أقساط)..." style="flex:1;padding:8px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;">
+          <button class="btn primary" onclick="payDebtPartial(${d.id})" style="padding:8px 14px;">سداد</button>
+        </div>
+      ` : `<div class="meta" style="color:var(--green);margin-top:6px;">✅ تم السداد بالكامل ${d.paidDate ? 'في ' + fmtArabicDate(d.paidDate) : ''}</div>`}
+    </div>`;
+  }).join('');
+}
+
+// دالة جديدة لدعم السداد الجزئي عبر حقل الإدخال
+window.payDebtPartial = function(id) {
+  const d = state.debts.find(x => x.id === id);
+  if (!d) return;
+  const remain = d.amount - (d.paidAmount || 0);
+  const inputAmt = parseFloat(document.getElementById('payInput_' + id).value);
+  
+  if (!inputAmt || inputAmt <= 0) return toast('أدخل مبلغاً صحيحاً', 'error');
+  if (inputAmt > remain) return toast('المبلغ أكبر من المتبقي', 'error');
+
+  const payDate = nowLocal();
+
+  if (d.direction === 'toMe' && d.kind === 'personal') {
+    state.cashBox.external += inputAmt;
+  } else if (d.direction === 'toMe' && d.kind === 'category') {
+    const cat = state.categories.find(c => c.id === d.catId);
+    if (!cat) return toast('الصنف غير موجود', 'error');
+    const origProfit = (inputAmt / 10) * (cat.profitPer10 || 0);
+    const savingsPart = origProfit / 5;
+    const netProfit = origProfit - savingsPart;
+    cat.balance += inputAmt - origProfit;
+    state.cashBox.profit += netProfit;
+    state.savings.syp += savingsPart;
+    state.deposits.push({
+      id: uid(), catId: d.catId, amount: inputAmt,
+      origProfit, savings: savingsPart, netProfit,
+      date: payDate, note: 'قسط سداد دين #' + d.id
+    });
+  } else if (d.direction === 'onMe') {
+    if (totalCash() < inputAmt) return toast('⛔ صندوق النقد لا يكفي للسداد', 'error');
+    deductCash(inputAmt);
+  }
+
+  d.paidAmount = (d.paidAmount || 0) + inputAmt;
+  if (d.paidAmount >= d.amount) {
+     d.paidDate = payDate;
+  }
+  
+  save();
+  renderHome();
+  refreshModal('debts');
+  toast('تم تسجيل الدفعة', 'success');
+};
+
+/* =========================================================
+   CALCULATOR
+========================================================= */
+let calcCurrent = '0';
+let calcLeft = null;
+let calcOp = null;
+let calcJustEq = false;
+
+function renderCalc() {
+  document.getElementById('calcDisplay').textContent = calcCurrent;
+}
+
+function calcDigit(d) {
+  if (calcJustEq) { calcCurrent = '0'; calcJustEq = false; }
+  if (calcCurrent === '0' && d !== '.') {
+    calcCurrent = d;
+  } else if (d === '.' && calcCurrent.includes('.')) {
+    return;
+  } else if (d === '.' && calcCurrent === '') {
+    calcCurrent = '0.';
+  } else {
+    calcCurrent += d;
+  }
+  renderCalc();
+}
+
+function calcSetOp(op) {
+  if (calcOp !== null && calcLeft !== null) calcEquals();
+  calcLeft = parseFloat(calcCurrent) || 0;
+  calcOp = op;
+  calcCurrent = '0';
+  calcJustEq = false;
+  renderCalc();
+}
+
+function calcEquals() {
+  if (calcOp === null || calcLeft === null) return;
+  const right = parseFloat(calcCurrent) || 0;
+  let res = calcLeft;
+  if (calcOp === '+') res = calcLeft + right;
+  else if (calcOp === '-') res = calcLeft - right;
+  else if (calcOp === '*') res = calcLeft * right;
+  else if (calcOp === '/') res = right === 0 ? 0 : calcLeft / right;
+  res = Math.round(res * 1e10) / 1e10;
+  calcCurrent = String(res);
+  calcLeft = null;
+  calcOp = null;
+  calcJustEq = true;
+  renderCalc();
+}
+
+function calcPercent() {
+  const cur = parseFloat(calcCurrent) || 0;
+  if (calcLeft !== null) {
+    calcCurrent = String(Math.round((calcLeft * cur / 100) * 1e10) / 1e10);
+  } else {
+    calcCurrent = String(Math.round((cur / 100) * 1e10) / 1e10);
+  }
+  renderCalc();
+}
+
+function calcClear() { calcCurrent='0'; calcLeft=null; calcOp=null; calcJustEq=false; renderCalc(); }
+function calcBack() {
+  if (calcCurrent.length <= 1) calcCurrent = '0';
+  else calcCurrent = calcCurrent.slice(0, -1);
+  renderCalc();
+}
+
+function transferCalcToWithdraw() {
+  const val = calcCurrent;
+  closeModal('calc');
+  setTimeout(() => {
+    openModal('money');
+    setTimeout(() => {
+      document.querySelector('.tabs[data-modal="money"] button[data-tab="savings"]').click();
+      document.getElementById('wdAmount').value = val;
+      document.getElementById('wdDate').value = nowLocal();
+    }, 100);
+  }, 200);
+}
+
+/* =========================================================
+   BACKUP (تم تحسينه ليعمل دائماً)
+========================================================= */
+async function exportData() {
+  const dataStr = JSON.stringify(state, null, 2);
+  const fileName = 'chad-backup-' + Date.now() + '.json';
+
+  // 1. محاولة Capacitor Filesystem
+  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) {
+    try {
+      const { Filesystem, Share } = window.Capacitor.Plugins;
+      const res = await Filesystem.writeFile({
+        path: fileName,
+        data: dataStr,
+        directory: 'CACHE',
+        encoding: 'utf8'
+      });
+      if (window.Capacitor.Plugins.Share) {
+        await Share.share({
+          title: 'Chad A. V. S Backup',
+          url: res.uri,
+          dialogTitle: 'مشاركة النسخة الاحتياطية'
+        });
+      }
+      toast('تم إنشاء الملف', 'success');
+      return;
+    } catch(e) {
+      console.warn('Native export failed, trying web download', e);
+    }
+  }
+
+  // 2. محاولة التنزيل كملف (للمتصفح)
+  try {
+    const blob = new Blob([dataStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast('تم تنزيل الملف', 'success');
+    return;
+  } catch(e) {
+    console.warn('Web download failed', e);
+  }
+
+  // 3. Fallback: عرض النص
+  showTextBackup();
+  toast('يرجى استخدام خيار النسخ النصي', 'error');
+}
+
+function showTextBackup() {
+  const box = document.getElementById('textBackupBox');
+  const area = document.getElementById('textBackupArea');
+  area.value = JSON.stringify(state);
+  box.style.display = 'block';
+}
+
+function copyTextBackup() {
+  const area = document.getElementById('textBackupArea');
+  area.select();
+  area.setSelectionRange(0, 99999); // for mobile
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(area.value).then(
+        () => toast('تم النسخ ✅', 'success'),
+        () => { document.execCommand('copy'); toast('تم النسخ', 'success'); }
+      );
+    } else {
+      document.execCommand('copy');
+      toast('تم النسخ', 'success');
+    }
+  } catch(e) {
+    document.execCommand('copy');
+    toast('تم النسخ', 'success');
+  }
+}
+
+let pendingImportData = null;
+function handleImport(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data || typeof data !== 'object' || !data.categories) throw new Error('صيغة غير صحيحة');
+      pendingImportData = data;
+      showImportConfirm(data);
+    } catch(err) {
+      toast('ملف غير صالح', 'error');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function showImportConfirm(data) {
+  const box = document.getElementById('importConfirm');
+  const diff = document.getElementById('importDiff');
+  const cashOld = totalCash();
+  const cashNew = (data.cashBox?.profit||0) + (data.cashBox?.external||0);
+  const catsOld = totalCats();
+  const catsNew = (data.categories||[]).reduce((s,c)=>s+(c.balance||0),0);
+  const savOld = state.savings.syp;
+  const savNew = data.savings?.syp || 0;
+
+  diff.innerHTML = `
+    <div>💰 صندوق النقد: <b>${fmtMoney(cashOld)}</b> ← <b style="color:var(--green)">${fmtMoney(cashNew)}</b></div>
+    <div>📦 الأصناف: <b>${fmtMoney(catsOld)}</b> ← <b style="color:var(--green)">${fmtMoney(catsNew)}</b></div>
+    <div>🏦 التوفير: <b>${fmtMoney(savOld)}</b> ← <b style="color:var(--green)">${fmtMoney(savNew)}</b></div>
+    <div>🏷️ عدد الأصناف: <b>${state.categories.length}</b> ← <b style="color:var(--green)">${(data.categories||[]).length}</b></div>
+  `;
+  box.style.display = 'block';
+}
+
+function confirmImport() {
+  if (!pendingImportData) return;
+  state = Object.assign(defaultState(), pendingImportData);
+  if (!state.nextId) state.nextId = 1;
+  save();
+  pendingImportData = null;
+  document.getElementById('importConfirm').style.display = 'none';
+  renderHome();
+  toast('تم الاستيراد ✅', 'success');
+  setTimeout(() => location.reload(), 800);
+}
+
+function cancelImport() {
+  pendingImportData = null;
+  document.getElementById('importConfirm').style.display = 'none';
+}
+
+/* =========================================================
+   ADMIN
+========================================================= */
+  
