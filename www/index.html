@@ -1309,7 +1309,6 @@ function showImportConfirm(data) {
   `;
   box.style.display = 'block';
 }
-
 function confirmImport() {
   if (!pendingImportData) return;
   state = Object.assign(defaultState(), pendingImportData);
@@ -1321,7 +1320,7 @@ function confirmImport() {
   toast('تم الاستيراد ✅', 'success');
   setTimeout(() => location.reload(), 800);
 }
-
+  
 function cancelImport() {
   pendingImportData = null;
   document.getElementById('importConfirm').style.display = 'none';
@@ -1330,4 +1329,47 @@ function cancelImport() {
 /* =========================================================
    ADMIN
 ========================================================= */
-  
+  function renderStats() {
+  const el = document.getElementById('statsBox');
+  const totals = {
+    deposits: state.deposits.reduce((s,d)=>s+d.amount,0),
+    expenses: state.expenses.reduce((s,e)=>s+e.amount,0),
+    withdrawals: state.withdrawals.reduce((s,w)=>s+w.amount,0),
+    debtsOpen: state.debts.filter(d => (d.paidAmount||0) < d.amount).length,
+    debtsPaid: state.debts.filter(d => (d.paidAmount||0) >= d.amount).length,
+  };
+  el.innerHTML = `
+    <div class="item"><div class="row1"><span class="name">إجمالي الإيداعات</span><span class="amount">${fmtMoney(totals.deposits)}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">إجمالي المصروفات</span><span class="amount red">${fmtMoney(totals.expenses)}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">إجمالي السحوبات</span><span class="amount red">${fmtMoney(totals.withdrawals)}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">ديون مفتوحة</span><span>${totals.debtsOpen}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">ديون مسددة</span><span>${totals.debtsPaid}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">عدد الأصناف</span><span>${state.categories.length}</span></div></div>
+  `;
+}
+
+function confirmWipe() {
+  if (!confirm('⚠️ سيتم مسح كل البيانات نهائياً. هل أنت متأكد؟')) return;
+  if (!confirm('تأكيد أخير: مسح جميع البيانات؟')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  location.reload();
+}
+
+/* =========================================================
+   INIT
+========================================================= */
+function init() {
+  renderHome();
+  document.getElementById('depDate').value = nowLocal();
+  document.getElementById('expCatDate').value = nowLocal();
+  document.getElementById('expExtDate').value = nowLocal();
+  document.getElementById('wdDate').value = nowLocal();
+  document.getElementById('debtDate').value = nowLocal();
+  renderCalc();
+  save();
+}
+
+init();
+</script>
+</body>
+</html>
