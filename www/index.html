@@ -1132,4 +1132,170 @@ function transferCalcToWithdraw() {
     }, 100);
   }, 200);
   }
-  
+  /* =========================================================
+   BACKUP
+========================================================= */
+async function exportData() {
+  const dataStr = JSON.stringify(state, null, 2);
+  const fileName = 'chad-backup-' + Date.now() + '.json';
+
+  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) {
+    try {
+      const { Filesystem, Share } = window.Capacitor.Plugins;
+      const res = await Filesystem.writeFile({
+        path: fileName,
+        data: dataStr,
+        directory: 'CACHE',
+        encoding: 'utf8'
+      });
+      if (window.Capacitor.Plugins.Share) {
+        await Share.share({
+          title: 'Chad A. V. S Backup',
+          url: res.uri,
+          dialogTitle: 'مشاركة النسخة الاحتياطية'
+        });
+      }
+      toast('تم إنشاء الملف', 'success');
+      return;
+    } catch(e) {
+      console.warn('Filesystem export failed:', e);
+    }
+  }
+  // Fallback: browser download
+  try {
+    const blob = new Blob([dataStr], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fileName;
+    a.click();
+    toast('تم التنزيل', 'success');
+    return;
+  } catch(e) {}
+  // Final fallback
+  showTextBackup();
+  toast('استخدم النسخ النصي', 'error');
+}
+
+function showTextBackup() {
+  const box = document.getElementById('textBackupBox');
+  const area = document.getElementById('textBackupArea');
+  area.value = JSON.stringify(state);
+  box.style.display = 'block';
+}
+
+function copyTextBackup() {
+  const area = document.getElementById('textBackupArea');
+  area.select();
+  try {
+    navigator.clipboard.writeText(area.value).then(
+      () => toast('تم النسخ ✅', 'success'),
+      () => { document.execCommand('copy'); toast('تم النسخ', 'success'); }
+    );
+  } catch(e) {
+    document.execCommand('copy');
+    toast('تم النسخ', 'success');
+  }
+}
+
+let pendingImportData = null;
+function handleImport(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data || typeof data !== 'object' || !data.categories) throw new Error('صيغة غير صحيحة');
+      pendingImportData = data;
+      showImportConfirm(data);
+    } catch(err) {
+      toast('ملف غير صالح', 'error');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function showImportConfirm(data) {
+  const box = document.getElementById('importConfirm');
+  const diff = document.getElementById('importDiff');
+  const cashOld = totalCash();
+  const cashNew = (data.cashBox?.profit||0) + (data.cashBox?.external||0);
+  const catsOld = totalCats();
+  const catsNew = (data.categories||[]).reduce((s,c)=>s+(c.balance||0),0);
+  const savOld = state.savings.syp;
+  const savNew = data.savings?.syp || 0;
+
+  diff.innerHTML = `
+    <div>💰 صندوق النقد: <b>${fmtMoney(cashOld)}</b> ← <b style="color:var(--green)">${fmtMoney(cashNew)}</b></div>
+    <div>📦 الأصناف: <b>${fmtMoney(catsOld)}</b> ← <b style="color:var(--green)">${fmtMoney(catsNew)}</b></div>
+    <div>🏦 التوفير: <b>${fmtMoney(savOld)}</b> ← <b style="color:var(--green)">${fmtMoney(savNew)}</b></div>
+    <div>🏷️ عدد الأصناف: <b>${state.categories.length}</b> ← <b style="color:var(--green)">${(data.categories||[]).length}</b></div>
+  `;
+  box.style.display = 'block';
+}
+
+function confirmImport() {
+  if (!pendingImportData) return;
+  state = Object.assign(defaultState(), pendingImportData);
+  if (!state.nextId) state.nextId = 1;
+  save();
+  pendingImportData = null;
+  document.getElementById('importConfirm').style.display = 'none';
+  renderHome();
+  toast('تم الاستيراد ✅', 'success');
+  setTimeout(() => location.reload(), 800);
+}
+
+function cancelImport() {
+  pendingImportData = null;
+  document.getElementById('importConfirm').style.display = 'none';
+}
+
+/* =========================================================
+   ADMIN
+========================================================= */
+function renderStats() {
+  const el = document.getElementById('statsBox');
+  const totals = {
+    deposits: state.deposits.reduce((s,d)=>s+d.amount,0),
+    expenses: state.expenses.reduce((s,e)=>s+e.amount,0),
+    withdrawals: state.withdrawals.reduce((s,w)=>s+w.amount,0),
+    debtsOpen: state.debts.filter(d=>!d.paid).length,
+    debtsPaid: state.debts.filter(d=>d.paid).length,
+  };
+  el.innerHTML = `
+    <div class="item"><div class="row1"><span class="name">إجمالي الإيداعات</span><span class="amount">${fmtMoney(totals.deposits)}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">إجمالي المصروفات</span><span class="amount red">${fmtMoney(totals.expenses)}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">إجمالي السحوبات</span><span class="amount red">${fmtMoney(totals.withdrawals)}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">ديون مفتوحة</span><span>${totals.debtsOpen}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">ديون مسددة</span><span>${totals.debtsPaid}</span></div></div>
+    <div class="item"><div class="row1"><span class="name">عدد الأصناف</span><span>${state.categories.length}</span></div></div>
+  `;
+}
+
+function confirmWipe() {
+  if (!confirm('⚠️ سيتم مسح كل البيانات نهائياً. هل أنت متأكد؟')) return;
+  if (!confirm('تأكيد أخير: مسح جميع البيانات؟')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  location.reload();
+}
+
+/* =========================================================
+   INIT
+========================================================= */
+function init() {
+  renderHome();
+  document.getElementById('depDate').value = nowLocal();
+  document.getElementById('expCatDate').value = nowLocal();
+  document.getElementById('expExtDate').value = nowLocal();
+  document.getElementById('wdDate').value = nowLocal();
+  document.getElementById('debtDate').value = nowLocal();
+  renderCalc();
+  save();
+}
+
+init();
+</script>
+</body>
+</html>
