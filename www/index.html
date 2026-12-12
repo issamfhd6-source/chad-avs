@@ -763,3 +763,373 @@ function renderDepositsList() {
 /* =========================================================
    CATEGORIES
 ========================================================= */
+function addCategory() {
+  const name = document.getElementById('catName').value.trim();
+  const color = document.getElementById('catColor').value;
+  const profit = parseFloat(document.getElementById('catProfit').value);
+  if (!name) return toast('أدخل اسم الصنف', 'error');
+  if (!(profit >= 0)) return toast('أدخل ربحاً صحيحاً', 'error');
+
+  state.categories.push({ id: uid(), name, color, profitPer10: profit, balance: 0 });
+  save();
+  document.getElementById('catName').value = '';
+  document.getElementById('catProfit').value = '';
+  renderHome();
+  refreshModal('money');
+  toast('تمت إضافة الصنف', 'success');
+}
+
+function deleteCategory(id) {
+  const cat = state.categories.find(c => c.id === id);
+  if (!cat) return;
+  if (cat.balance !== 0) return toast('⛔ لا يمكن حذف صنف رصيده غير صفر', 'error');
+  if (state.deposits.some(d => d.catId === id)) return toast('⛔ يوجد إيداعات مرتبطة', 'error');
+  if (!confirm('حذف الصنف "' + cat.name + '"؟')) return;
+  state.categories = state.categories.filter(c => c.id !== id);
+  save();
+  renderHome();
+  refreshModal('money');
+}
+
+function renderCatsList() {
+  const el = document.getElementById('catsList');
+  if (!state.categories.length) { el.innerHTML = '<div class="empty">لا توجد أصناف</div>'; return; }
+  el.innerHTML = state.categories.map(c => `
+    <div class="item">
+      <div class="row1">
+        <span class="name"><span class="cat-color-dot" style="background:${c.color}"></span>${escapeHtml(c.name)}</span>
+        <span class="amount">${fmtMoney(c.balance)}</span>
+      </div>
+      <div class="meta">ربح لكل 10 ل.س: ${c.profitPer10}</div>
+      <div class="actions">
+        <button class="btn danger" onclick="deleteCategory(${c.id})">حذف</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+/* =========================================================
+   WITHDRAWALS
+========================================================= */
+function submitWithdrawal() {
+  const currency = document.getElementById('wdCurrency').value;
+  const amount = parseFloat(document.getElementById('wdAmount').value);
+  const date = document.getElementById('wdDate').value || nowLocal();
+  const note = document.getElementById('wdNote').value.trim();
+
+  if (!(amount > 0)) return toast('أدخل مبلغاً صحيحاً', 'error');
+  if (currency === 'SYP') {
+    if (state.savings.syp < amount) return toast('⛔ رصيد التوفير بالليرة لا يكفي', 'error');
+    state.savings.syp -= amount;
+  } else {
+    if (state.savings.usd < amount) return toast('⛔ رصيد التوفير بالدولار لا يكفي', 'error');
+    state.savings.usd -= amount;
+  }
+  state.withdrawals.push({ id: uid(), amount, currency, date, note });
+  save();
+  document.getElementById('wdAmount').value = '';
+  document.getElementById('wdNote').value = '';
+  renderHome();
+  refreshModal('money');
+  toast('تم السحب', 'success');
+}
+
+function renderWithdrawalsList() {
+  const el = document.getElementById('withdrawalsList');
+  if (!state.withdrawals.length) { el.innerHTML = '<div class="empty">لا توجد سحوبات</div>'; return; }
+  el.innerHTML = state.withdrawals.slice().reverse().map(w => `
+    <div class="item">
+      <div class="row1">
+        <span class="name">سحب ${w.currency === 'SYP' ? 'ليرة' : 'دولار'}</span>
+        <span class="amount red">${fmtMoney(w.amount, w.currency === 'SYP' ? 'ل.س' : '$')}</span>
+      </div>
+      <div class="date">${fmtArabicDate(w.date)}</div>
+      ${w.note ? `<div class="meta">📝 ${escapeHtml(w.note)}</div>` : ''}
+    </div>
+  `).join('');
+}
+
+/* =========================================================
+   EXPENSES
+========================================================= */
+function deductCash(amount) {
+  let rem = amount;
+  const fromProfit = Math.min(rem, state.cashBox.profit);
+  state.cashBox.profit -= fromProfit;
+  rem -= fromProfit;
+  if (rem > 0) {
+    const fromExt = Math.min(rem, state.cashBox.external);
+    state.cashBox.external -= fromExt;
+    rem -= fromExt;
+  }
+  return rem; // remaining (should be 0 unless we handled smart)
+}
+
+function submitCatExpense() {
+  const catId = parseInt(document.getElementById('expCatId').value);
+  const amount = parseFloat(document.getElementById('expCatAmount').value);
+  const date = document.getElementById('expCatDate').value || nowLocal();
+  const note = document.getElementById('expCatNote').value.trim();
+
+  const cat = state.categories.find(c => c.id === catId);
+  if (!cat) return toast('الصنف غير موجود', 'error');
+  if (!(amount > 0)) return toast('أدخل مبلغاً صحيحاً', 'error');
+  if (cat.balance < amount) return toast('⛔ رصيد الصنف لا يكفي', 'error');
+
+  cat.balance -= amount;
+  state.expenses.push({ id: uid(), type: 'category', catId, amount, date, note });
+  save();
+  document.getElementById('expCatAmount').value = '';
+  document.getElementById('expCatNote').value = '';
+  renderHome();
+  refreshModal('expenses');
+  toast('تم تسجيل المصروف', 'success');
+}
+
+let pendingExtExpense = null;
+function submitExtExpense() {
+  const amount = parseFloat(document.getElementById('expExtAmount').value);
+  const date = document.getElementById('expExtDate').value || nowLocal();
+  const note = document.getElementById('expExtNote').value.trim();
+  if (!(amount > 0)) return toast('أدخل مبلغاً صحيحاً', 'error');
+
+  const total = totalCash();
+  if (total < amount) {
+    // need smart withdrawal
+    pendingExtExpense = { amount, date, note, deficit: amount - total };
+    showSmartSelection(amount - total);
+    return toast('⚠️ الصندوق لا يكفي — اختر أصنافاً للتغطية', 'error');
+  }
+  finalizeExtExpense(amount, date, note);
+}
+
+function showSmartSelection(deficit) {
+  const box = document.getElementById('smartBox');
+  const list = document.getElementById('smartCatsList');
+  box.style.display = 'block';
+  list.innerHTML = state.categories.map(c => `
+    <label style="display:flex;align-items:center;gap:8px;padding:6px;background:var(--card);border-radius:6px;margin-bottom:4px;font-size:13px">
+      <input type="checkbox" class="smart-cat" value="${c.id}" data-balance="${c.balance}">
+      <span><span class="cat-color-dot" style="background:${c.color}"></span>${escapeHtml(c.name)} — ${fmtMoney(c.balance)}</span>
+    </label>
+  `).join('');
+}
+
+function finalizeExtExpense(amount, date, note) {
+  const rem = deductCash(Math.min(amount, totalCash()));
+  if (rem > 0) {
+    // handle smart selection
+    const checked = Array.from(document.querySelectorAll('.smart-cat:checked'))
+      .map(el => ({ id: parseInt(el.value), balance: parseFloat(el.dataset.balance) }));
+    let remaining = rem;
+    for (const c of checked) {
+      if (remaining <= 0) break;
+      const cat = state.categories.find(x => x.id === c.id);
+      const take = Math.min(remaining, cat.balance);
+      cat.balance -= take;
+      remaining -= take;
+    }
+    if (remaining > 0) return toast('⛔ لم يتم تغطية العجز بالكامل', 'error');
+  }
+  state.expenses.push({ id: uid(), type: 'external', amount, date, note });
+  save();
+  pendingExtExpense = null;
+  document.getElementById('expExtAmount').value = '';
+  document.getElementById('expExtNote').value = '';
+  document.getElementById('smartBox').style.display = 'none';
+  renderHome();
+  refreshModal('expenses');
+  toast('تم تسجيل المصروف الخارجي', 'success');
+}
+
+function renderExpensesList() {
+  const el = document.getElementById('expensesList');
+  if (!state.expenses.length) { el.innerHTML = '<div class="empty">لا توجد مصروفات</div>'; return; }
+  el.innerHTML = state.expenses.slice().reverse().map(e => {
+    const cat = e.catId ? state.categories.find(c => c.id === e.catId) : null;
+    const label = e.type === 'category' ? (cat ? cat.name : 'صنف محذوف') : 'خارجي';
+    return `<div class="item">
+      <div class="row1">
+        <span class="name">${e.type === 'category' ? '📦' : '💸'} ${escapeHtml(label)}</span>
+        <span class="amount red">${fmtMoney(e.amount)}</span>
+      </div>
+      <div class="date">${fmtArabicDate(e.date)}</div>
+      ${e.note ? `<div class="meta">📝 ${escapeHtml(e.note)}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+/* =========================================================
+   DEBTS
+========================================================= */
+document.getElementById('debtKind').addEventListener('change', e => {
+  document.getElementById('debtCatWrap').style.display = e.target.value === 'category' ? 'block' : 'none';
+});
+
+function submitDebt() {
+  const direction = document.getElementById('debtDirection').value;
+  const kind = document.getElementById('debtKind').value;
+  const catId = parseInt(document.getElementById('debtCatId').value) || null;
+  const amount = parseFloat(document.getElementById('debtAmount').value);
+  const date = document.getElementById('debtDate').value || nowLocal();
+  const note = document.getElementById('debtNote').value.trim();
+
+  if (!(amount > 0)) return toast('أدخل مبلغاً صحيحاً', 'error');
+  if (kind === 'category' && !catId) return toast('اختر صنفاً', 'error');
+
+  if (direction === 'toMe' && kind === 'personal') {
+    if (totalCash() < amount) return toast('⛔ صندوق النقد لا يكفي', 'error');
+    deductCash(amount);
+  }
+  state.debts.push({
+    id: uid(), direction, kind, amount, catId, paid: false, date, note
+  });
+  save();
+  document.getElementById('debtAmount').value = '';
+  document.getElementById('debtNote').value = '';
+  renderHome();
+  refreshModal('debts');
+  toast('تمت إضافة الدين', 'success');
+}
+
+function payDebt(id) {
+  const d = state.debts.find(x => x.id === id);
+  if (!d || d.paid) return;
+  const payDate = nowLocal();
+
+  if (d.direction === 'toMe' && d.kind === 'personal') {
+    state.cashBox.external += d.amount;
+  } else if (d.direction === 'toMe' && d.kind === 'category') {
+    const cat = state.categories.find(c => c.id === d.catId);
+    if (!cat) return toast('الصنف غير موجود', 'error');
+    const origProfit = (d.amount / 10) * (cat.profitPer10 || 0);
+    const savingsPart = origProfit / 5;
+    const netProfit = origProfit - savingsPart;
+    cat.balance += d.amount - origProfit;
+    state.cashBox.profit += netProfit;
+    state.savings.syp += savingsPart;
+    state.deposits.push({
+      id: uid(), catId: d.catId, amount: d.amount,
+      origProfit, savings: savingsPart, netProfit,
+      date: payDate, note: 'سداد دين #' + d.id
+    });
+  } else if (d.direction === 'onMe') {
+    if (totalCash() < d.amount) return toast('⛔ صندوق النقد لا يكفي للسداد', 'error');
+    deductCash(d.amount);
+  }
+  d.paid = true;
+  d.paidDate = payDate;
+  save();
+  renderHome();
+  refreshModal('debts');
+  toast('تم السداد', 'success');
+}
+
+function renderDebtsList() {
+  const el = document.getElementById('debtsList');
+  if (!state.debts.length) { el.innerHTML = '<div class="empty">لا توجد ديون</div>'; return; }
+  el.innerHTML = state.debts.slice().reverse().map(d => {
+    const dirLabel = d.direction === 'toMe' ? 'دين لي' : 'دين عليي';
+    const kindLabel = d.kind === 'personal' ? 'شخصي' : ('صنف: ' + (state.categories.find(c=>c.id===d.catId)?.name || 'محذوف'));
+    return `<div class="item">
+      <div class="row1">
+        <span class="name">
+          <span class="badge ${d.direction==='toMe'?'green':'red'}">${dirLabel}</span>
+          <span class="badge blue">${escapeHtml(kindLabel)}</span>
+          ${d.paid ? '<span class="badge purple">مدفوع</span>' : ''}
+        </span>
+        <span class="amount ${d.paid?'':'red'}">${fmtMoney(d.amount)}</span>
+      </div>
+      <div class="date">${fmtArabicDate(d.date)}</div>
+      ${d.note ? `<div class="meta">📝 ${escapeHtml(d.note)}</div>` : ''}
+      ${d.paid ? `<div class="meta">✅ سُدد في ${fmtArabicDate(d.paidDate)}</div>` :
+        `<div class="actions"><button class="btn primary" onclick="payDebt(${d.id})">تسجيل السداد</button></div>`}
+    </div>`;
+  }).join('');
+}
+
+/* =========================================================
+   CALCULATOR
+========================================================= */
+let calcCurrent = '0';
+let calcLeft = null;
+let calcOp = null;
+let calcJustEq = false;
+
+function renderCalc() {
+  document.getElementById('calcDisplay').textContent = calcCurrent;
+}
+
+function calcDigit(d) {
+  if (calcJustEq) { calcCurrent = '0'; calcJustEq = false; }
+  if (calcCurrent === '0' && d !== '.') {
+    calcCurrent = d;
+  } else if (d === '.' && calcCurrent.includes('.')) {
+    return;
+  } else if (d === '.' && calcCurrent === '') {
+    calcCurrent = '0.';
+  } else {
+    calcCurrent += d;
+  }
+  renderCalc();
+}
+
+function calcSetOp(op) {
+  if (calcOp !== null && calcLeft !== null) calcEquals();
+  calcLeft = parseFloat(calcCurrent) || 0;
+  calcOp = op;
+  calcCurrent = '0';
+  calcJustEq = false;
+  renderCalc();
+}
+
+function calcEquals() {
+  if (calcOp === null || calcLeft === null) return;
+  const right = parseFloat(calcCurrent) || 0;
+  let res = calcLeft;
+  if (calcOp === '+') res = calcLeft + right;
+  else if (calcOp === '-') res = calcLeft - right;
+  else if (calcOp === '*') res = calcLeft * right;
+  else if (calcOp === '/') res = right === 0 ? 0 : calcLeft / right;
+  // fix floating point
+  res = Math.round(res * 1e10) / 1e10;
+  calcCurrent = String(res);
+  calcLeft = null;
+  calcOp = null;
+  calcJustEq = true;
+  renderCalc();
+}
+
+function calcPercent() {
+  const cur = parseFloat(calcCurrent) || 0;
+  if (calcLeft !== null) {
+    // A + B% = A + (A*B/100)
+    calcCurrent = String(Math.round((calcLeft * cur / 100) * 1e10) / 1e10);
+  } else {
+    calcCurrent = String(Math.round((cur / 100) * 1e10) / 1e10);
+  }
+  renderCalc();
+}
+
+function calcClear() { calcCurrent='0'; calcLeft=null; calcOp=null; calcJustEq=false; renderCalc(); }
+function calcBack() {
+  if (calcCurrent.length <= 1) calcCurrent = '0';
+  else calcCurrent = calcCurrent.slice(0, -1);
+  renderCalc();
+}
+
+function transferCalcToWithdraw() {
+  const val = calcCurrent;
+  // close calc, open money→savings
+  closeModal('calc');
+  setTimeout(() => {
+    openModal('money');
+    setTimeout(() => {
+      // switch to savings tab
+      document.querySelector('.tabs[data-modal="money"] button[data-tab="savings"]').click();
+      document.getElementById('wdAmount').value = val;
+      document.getElementById('wdDate').value = nowLocal();
+    }, 100);
+  }, 200);
+  }
+  
