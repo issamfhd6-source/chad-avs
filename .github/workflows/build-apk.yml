@@ -25,7 +25,9 @@ jobs:
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
-               distribution:'temurin'               java-version: '17'               
+           distribution: 'temurin'
+           java-version: '17'                
+                
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -49,7 +51,12 @@ jobs:
         run: |
           npx cap add android || true
           npx cap sync android
-
+      - name: Clean Gradle Java Home
+        run: |
+         if [ -f android/gradle.properties ]; then
+         sed -i '/org.gradle.java.home/d' android/gradle.properties
+          fi
+    
       - name: Fix Kotlin version conflict
         run: |
           sed -i "s/kotlin_version = .*/kotlin_version = '1.8.22'/" android/build.gradle || true
@@ -67,8 +74,7 @@ jobs:
          JAVA_HOME: ${{ env.JAVA_HOME }}
         run: |
          chmod +x gradlew
-         # إجبار Gradle على استخدام Java 21 لضمان التوافق
-          ./gradlew assembleRelease --stacktrace -Dorg.gradle.java.home=$JAVA_HOME
+          ./gradlew assembleRelease --stacktrace 
 
       - name: Zipalign & Sign APK
         run: |
