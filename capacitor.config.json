@@ -1,0 +1,16 @@
+{
+  "appId": "com.chad.avs",
+  "appName": "Chad A. V. S",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "Filesystem": {
+      "androidIsPublicStorage": false
+    }
+  }
+}
