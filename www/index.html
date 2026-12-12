@@ -471,4 +471,295 @@ header h1 { margin: 8px 0 0; font-size: 22px; color: var(--green); letter-spacin
       <button class="btn ghost full" onclick="showTextBackup()">📋 نسخ البيانات كنص</button>
       <div class="hint" style="margin-top:12px">
         إذا لم يعمل التصدير عبر Filesystem (بسبب صلاحيات أندرويد)، استخدم زر "نسخ البيانات كنص" — مضمون 100%.
-  
+    </div>
+      <div id="textBackupBox" style="display:none;margin-top:12px">
+        <textarea id="textBackupArea" readonly style="width:100%;height:180px;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px;font-family:monospace;font-size:11px;direction:ltr"></textarea>
+        <button class="btn primary full" onclick="copyTextBackup()">📋 نسخ إلى الحافظة</button>
+      </div>
+      <div id="importConfirm" style="display:none;margin-top:14px;padding:12px;border:1px solid var(--orange);border-radius:10px">
+        <h4 style="margin:0 0 8px;color:var(--orange);font-size:13px">تأكيد الاستيراد</h4>
+        <div id="importDiff" style="font-size:12px;line-height:1.8"></div>
+        <div class="btn-row">
+          <button class="btn danger" style="flex:1" onclick="confirmImport()">استبدال</button>
+          <button class="btn ghost" style="flex:1" onclick="cancelImport()">إلغاء</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: الإدارة ================= -->
+<div class="modal-overlay" id="modal-admin">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>⚙️ الإدارة</h2>
+      <button class="modal-close" onclick="closeModal('admin')">×</button>
+    </div>
+    <div class="tab-body">
+      <h3 style="font-size:14px;color:var(--muted)">الإحصائيات</h3>
+      <div id="statsBox"></div>
+      <hr style="border-color:var(--border);margin:14px 0">
+      <h3 style="font-size:14px;color:var(--red)">منطقة الخطر</h3>
+      <button class="btn danger full" onclick="confirmWipe()">🗑️ تفريغ كل البيانات وإعادة التشغيل</button>
+      <div class="hint">
+        سيتم مسح localStorage بالكامل (بما فيه سعر الصرف)، ثم إعادة تشغيل التطبيق.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   STATE
+========================================================= */
+const STORAGE_KEY = 'chad_avs_v1';
+
+function defaultState() {
+  return {
+    exchangeRate: 15000,
+    cashBox: { profit: 0, external: 0 },
+    savings: { syp: 0, usd: 0 },
+    categories: [],
+    deposits: [],
+    expenses: [],
+    withdrawals: [],
+    debts: [],
+    nextId: 1
+  };
+}
+
+let state = (() => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaultState();
+    const s = JSON.parse(raw);
+    return Object.assign(defaultState(), s);
+  } catch(e) { return defaultState(); }
+})();
+
+function save() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
+}
+function uid() { return state.nextId++; }
+function totalCash() { return state.cashBox.profit + state.cashBox.external; }
+function totalCats() { return state.categories.reduce((s,c) => s + (c.balance||0), 0); }
+
+/* =========================================================
+   HELPERS
+========================================================= */
+const AR_MONTHS = ['كانون الثاني','شباط','آذار','نيسان','أيار','حزيران','تموز','آب','أيلول','تشرين الأول','تشرين الثاني','كانون الأول'];
+const AR_DAYS = ['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+function fmtArabicDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  const hh = String(d.getHours()).padStart(2,'0');
+  const mm = String(d.getMinutes()).padStart(2,'0');
+  return `${AR_DAYS[d.getDay()]} ${d.getDate()} ${AR_MONTHS[d.getMonth()]} ${d.getFullYear()} • ${hh}:${mm}`;
+}
+function nowLocal() {
+  const d = new Date();
+  const off = d.getTimezoneOffset();
+  const local = new Date(d.getTime() - off*60000);
+  return local.toISOString().slice(0,16);
+}
+function fmtMoney(n, cur='ل.س') {
+  n = Number(n)||0;
+  return n.toLocaleString('en-US', {maximumFractionDigits:2}) + ' ' + cur;
+}
+function toast(msg, type='') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + type;
+  clearTimeout(t._to);
+  t._to = setTimeout(() => t.className = 'toast ' + type, 2600);
+}
+
+/* =========================================================
+   MODALS + HISTORY
+========================================================= */
+const modalStack = [];
+
+function openModal(name) {
+  const el = document.getElementById('modal-' + name);
+  if (!el) return;
+  el.classList.add('show');
+  modalStack.push(name);
+  history.pushState({ modal: name }, '');
+  refreshModal(name);
+}
+
+function closeModal(name) {
+  // pops until we find `name` — normally X button just calls history.back()
+  history.back();
+}
+
+function hideTopModal() {
+  const name = modalStack.pop();
+  if (!name) return;
+  const el = document.getElementById('modal-' + name);
+  if (el) el.classList.remove('show');
+}
+
+window.addEventListener('popstate', () => {
+  if (modalStack.length > 0) hideTopModal();
+});
+
+/* Tabs */
+document.querySelectorAll('.tabs').forEach(tabsEl => {
+  const modalName = tabsEl.dataset.modal;
+  tabsEl.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.tab;
+      tabsEl.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll(`.tab-panel[data-modal="${modalName}"]`).forEach(p => {
+        p.classList.toggle('active', p.dataset.tab === tab);
+      });
+      refreshModal(modalName);
+    });
+  });
+});
+
+/* =========================================================
+   RENDERING — HOME
+========================================================= */
+function renderHome() {
+  document.getElementById('cashVal').textContent = fmtMoney(totalCash());
+  document.getElementById('profitVal').textContent = fmtMoney(state.cashBox.profit);
+  document.getElementById('extVal').textContent = fmtMoney(state.cashBox.external);
+  document.getElementById('savSyp').textContent = fmtMoney(state.savings.syp);
+  document.getElementById('savUsd').textContent = fmtMoney(state.savings.usd, '$');
+  document.getElementById('catsTotal').textContent = fmtMoney(totalCats());
+  document.getElementById('exchangeRate').value = state.exchangeRate;
+}
+
+document.getElementById('exchangeRate').addEventListener('change', e => {
+  const v = parseFloat(e.target.value) || 0;
+  state.exchangeRate = v;
+  save();
+});
+
+/* Populate category dropdowns */
+function populateCatSelects() {
+  const options = state.categories.map(c =>
+    `<option value="${c.id}">${escapeHtml(c.name)} (${fmtMoney(c.balance)})</option>`
+  ).join('') || '<option value="">لا توجد أصناف</option>';
+  ['depCatId','expCatId','debtCatId'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = options;
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* =========================================================
+   MODAL REFRESH
+========================================================= */
+function refreshModal(name) {
+  populateCatSelects();
+  if (name === 'money') {
+    renderDepositsList();
+    renderCatsList();
+    renderWithdrawalsList();
+  } else if (name === 'expenses') {
+    renderExpensesList();
+  } else if (name === 'debts') {
+    renderDebtsList();
+  } else if (name === 'admin') {
+    renderStats();
+  }
+}
+
+/* =========================================================
+   DEPOSITS
+========================================================= */
+function submitDeposit() {
+  const catId = parseInt(document.getElementById('depCatId').value);
+  const amount = parseFloat(document.getElementById('depAmount').value);
+  const date = document.getElementById('depDate').value || nowLocal();
+  const note = document.getElementById('depNote').value.trim();
+
+  if (!catId) return toast('اختر صنفاً', 'error');
+  if (!(amount > 0)) return toast('أدخل مبلغاً صحيحاً', 'error');
+
+  const cat = state.categories.find(c => c.id === catId);
+  if (!cat) return toast('الصنف غير موجود', 'error');
+
+  const origProfit = (amount / 10) * (cat.profitPer10 || 0);
+  const savingsPart = origProfit / 5;
+  const netProfit = origProfit - savingsPart;
+
+  cat.balance = (cat.balance || 0) + (amount - origProfit);
+  state.cashBox.profit += netProfit;
+  state.savings.syp += savingsPart;
+
+  state.deposits.push({
+    id: uid(), catId, amount, origProfit,
+    savings: savingsPart, netProfit, date, note
+  });
+
+  save();
+  document.getElementById('depAmount').value = '';
+  document.getElementById('depNote').value = '';
+  renderHome();
+  refreshModal('money');
+  toast('تم الإيداع بنجاح ✅', 'success');
+}
+
+function deleteDeposit(depId) {
+  const d = state.deposits.find(x => x.id === depId);
+  if (!d) return toast('غير موجود', 'error');
+  const cat = state.categories.find(c => c.id === d.catId);
+  if (!cat) return toast('الصنف غير موجود', 'error');
+
+  const catPart = d.amount - d.origProfit;
+  if (cat.balance < catPart) {
+    return toast('⛔ لا يمكن الحذف: رصيد الصنف لا يكفي', 'error');
+  }
+  if (state.savings.syp < d.savings) {
+    return toast('⛔ لا يمكن الحذف: تم صرف جزء من التوفير', 'error');
+  }
+
+  cat.balance -= catPart;
+  state.savings.syp -= d.savings;
+  state.cashBox.profit -= d.netProfit;
+  if (state.cashBox.profit < 0) {
+    state.cashBox.external += state.cashBox.profit; // deficit reduces external
+    state.cashBox.profit = 0;
+  }
+  state.deposits = state.deposits.filter(x => x.id !== depId);
+  save();
+  renderHome();
+  refreshModal('money');
+  toast('تم حذف الإيداع', 'success');
+}
+
+function renderDepositsList() {
+  const el = document.getElementById('depositsList');
+  if (!state.deposits.length) { el.innerHTML = '<div class="empty">لا توجد إيداعات</div>'; return; }
+  el.innerHTML = state.deposits.slice().reverse().map(d => {
+    const cat = state.categories.find(c => c.id === d.catId);
+    const name = cat ? cat.name : '—';
+    const color = cat ? cat.color : '#666';
+    return `<div class="item">
+      <div class="row1">
+        <span class="name"><span class="cat-color-dot" style="background:${color}"></span>${escapeHtml(name)}</span>
+        <span class="amount">${fmtMoney(d.amount)}</span>
+      </div>
+      <div class="meta">ربح: ${fmtMoney(d.netProfit)} • توفير: ${fmtMoney(d.savings)}</div>
+      <div class="date">${fmtArabicDate(d.date)}</div>
+      ${d.note ? `<div class="meta">📝 ${escapeHtml(d.note)}</div>` : ''}
+      <div class="actions">
+        <button class="btn danger" onclick="deleteDeposit(${d.id})">حذف</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* =========================================================
+   CATEGORIES
+========================================================= */
