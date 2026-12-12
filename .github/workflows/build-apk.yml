@@ -32,8 +32,7 @@ jobs:
 
       - name: Install npm deps
         run: |
-          npm install --no-audit --no-fund
-          npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5 @capacitor/share@5 @capacitor/filesystem@5 --no-audit --no-fund
+          npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5 @capacitor/share@5 @capacitor/filesystem@5 @capacitor/app@5 --no-audit --no-fund
 
       - name: Generate Keystore
         run: |
