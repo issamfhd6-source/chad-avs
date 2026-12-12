@@ -619,6 +619,26 @@ window.addEventListener('popstate', () => {
   if (modalStack.length > 0) hideTopModal();
 });
 
+// إصلاح زر الرجوع الفيزيائي في الأندرويد
+let lastBackPress = 0;
+if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+  window.Capacitor.Plugins.App.addListener('backButton', () => {
+    if (modalStack.length > 0) {
+      // إذا كانت هناك نافذة مفتوحة، أغلقها
+      history.back();
+    } else {
+      // إذا كنا في الشاشة الرئيسية، اضغط مرتين للخروج
+      const now = Date.now();
+      if (now - lastBackPress < 2000) {
+        window.Capacitor.Plugins.App.exitApp(); // الخروج من التطبيق
+      } else {
+        lastBackPress = now;
+        toast('اضغط مرة أخرى للخروج من التطبيق', 'error');
+      }
+    }
+  });
+  }
+
 /* Tabs */
 document.querySelectorAll('.tabs').forEach(tabsEl => {
   const modalName = tabsEl.dataset.modal;
