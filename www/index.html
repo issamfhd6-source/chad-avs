@@ -1,1 +1,461 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e1a">
+<title>Chad A. V. S</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+:root {
+  --bg:#0a0e1a; --card:#131829; --card2:#1a2138; --border:#2a3150;
+  --text:#e8ecf5; --muted:#8892b0;
+  --green:#22c55e; --green-dark:#16a34a; --red:#ef4444;
+  --orange:#f59e0b; --blue:#3b82f6; --purple:#8b5cf6;
+}
+html,body { margin:0; padding:0; background:var(--bg); color:var(--text); min-height:100vh; overflow-x:hidden; }
+body { padding: 12px; padding-bottom: 90px; }
+button, input, select, textarea { font-family: inherit; }
+
+/* Header */
+header { text-align:center; padding: 10px 0 16px; }
+header svg { width: 68px; height: 68px; filter: drop-shadow(0 0 12px rgba(34,197,94,.5)); }
+header h1 { margin: 8px 0 0; font-size: 22px; color: var(--green); letter-spacing: 1px; }
+
+/* Cards */
+.cards { display:grid; gap:10px; }
+.card {
+  background: linear-gradient(135deg, var(--card) 0%, var(--card2) 100%);
+  border:1px solid var(--border); border-radius:14px; padding:14px;
+}
+.card.cash { border-left:4px solid var(--green); }
+.card.savings { border-left:4px solid var(--purple); }
+.card.cat-total { border-left:4px solid var(--blue); }
+.card.exchange { border-left:4px solid var(--orange); }
+.card-label { font-size:12px; color:var(--muted); margin-bottom:4px; }
+.card-value { font-size:20px; font-weight:700; color:var(--text); }
+.card-value.small { font-size:15px; margin-top:2px; }
+.card-sub { font-size:12px; color:var(--muted); margin-top:6px; }
+.exchange input {
+  width:100%; margin-top:8px; padding:8px 12px;
+  background:var(--bg); border:1px solid var(--border); border-radius:8px;
+  color:var(--text); font-size:15px;
+}
+
+/* Grid of action buttons */
+.grid-actions { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-top:16px; }
+.grid-actions button {
+  padding:16px 10px; background:var(--card); border:1px solid var(--border);
+  border-radius:14px; color:var(--text); font-size:14px; font-weight:600;
+  cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:6px;
+  transition:.2s;
+}
+.grid-actions button:active { transform:scale(.96); background:var(--card2); }
+.grid-actions .em { font-size:24px; }
+
+/* Modal */
+.modal-overlay {
+  position:fixed; inset:0; background:rgba(0,0,0,.75); backdrop-filter: blur(6px);
+  display:none; align-items:center; justify-content:center; padding:12px;
+  z-index:1000;
+}
+.modal-overlay.show { display:flex; }
+.modal {
+  background:var(--bg); border:1px solid var(--border); border-radius:16px;
+  width:100%; max-width:520px; max-height:92vh; overflow:hidden;
+  display:flex; flex-direction:column; animation: pop .2s ease;
+}
+@keyframes pop { from { opacity:0; transform:scale(.94); } to { opacity:1; transform:scale(1); } }
+.modal-head {
+  padding:12px 14px; display:flex; align-items:center; justify-content:space-between;
+  border-bottom:1px solid var(--border); background:var(--card);
+}
+.modal-head h2 { margin:0; font-size:16px; color:var(--green); }
+.modal-close {
+  background:none; border:none; color:var(--muted); font-size:24px; cursor:pointer;
+  width:34px; height:34px; border-radius:8px;
+}
+.modal-close:active { background:var(--card2); }
+.tabs { display:flex; overflow-x:auto; background:var(--card); border-bottom:1px solid var(--border); }
+.tabs button {
+  flex:1; padding:10px 14px; background:none; border:none; color:var(--muted);
+  font-size:13px; cursor:pointer; white-space:nowrap; border-bottom:2px solid transparent;
+}
+.tabs button.active { color:var(--green); border-bottom-color:var(--green); background:var(--card2); }
+.tab-body { padding:14px; overflow-y:auto; flex:1; }
+.tab-panel { display:none; }
+.tab-panel.active { display:block; }
+
+/* Forms */
+.form-group { margin-bottom:12px; }
+.form-group label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
+.form-group input, .form-group select, .form-group textarea {
+  width:100%; padding:10px 12px; background:var(--card); border:1px solid var(--border);
+  border-radius:8px; color:var(--text); font-size:14px;
+}
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+  outline:none; border-color:var(--green);
+}
+.btn {
+  padding:11px 16px; border:none; border-radius:9px; font-size:14px; font-weight:600;
+  cursor:pointer; transition:.15s;
+}
+.btn:active { transform:scale(.97); }
+.btn.primary { background:var(--green); color:#000; }
+.btn.danger { background:var(--red); color:#fff; }
+.btn.ghost { background:var(--card); border:1px solid var(--border); color:var(--text); }
+.btn.warn { background:var(--orange); color:#000; }
+.btn.full { width:100%; margin-top:6px; }
+.btn-row { display:flex; gap:8px; margin-top:10px; }
+
+/* Lists */
+.item {
+  background:var(--card); border:1px solid var(--border); border-radius:10px;
+  padding:10px 12px; margin-bottom:8px; font-size:13px;
+}
+.item .row1 { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.item .name { font-weight:700; color:var(--text); }
+.item .amount { color:var(--green); font-weight:700; }
+.item .amount.red { color:var(--red); }
+.item .date { font-size:11px; color:var(--muted); margin-top:4px; }
+.item .meta { font-size:11px; color:var(--muted); margin-top:4px; }
+.item .actions { display:flex; gap:6px; margin-top:8px; }
+.item .actions button { flex:1; padding:6px; font-size:12px; }
+
+.cat-color-dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-left:6px; }
+
+/* Calculator */
+.calc-display {
+  background:var(--card); border:1px solid var(--border); border-radius:12px;
+  padding:16px; text-align:left; font-size:28px; font-weight:700;
+  color:var(--text); margin-bottom:12px; overflow:hidden; min-height:68px;
+  word-break: break-all;
+}
+.calc-grid {
+  display:grid; grid-template-columns:repeat(4,1fr); gap:8px;
+}
+.calc-grid button {
+  padding:16px 6px; font-size:18px; font-weight:600; background:var(--card);
+  border:1px solid var(--border); border-radius:10px; color:var(--text); cursor:pointer;
+}
+.calc-grid button:active { background:var(--card2); }
+.calc-grid .op { background:var(--card2); color:var(--orange); }
+.calc-grid .eq { background:var(--green); color:#000; }
+.calc-grid .fn { color:var(--blue); }
+.calc-grid .clear { color:var(--red); }
+
+/* misc */
+.hint { font-size:11px; color:var(--muted); margin-top:4px; line-height:1.5; }
+.empty { text-align:center; color:var(--muted); padding:20px; font-size:13px; }
+.badge { display:inline-block; padding:2px 8px; border-radius:20px; font-size:11px; margin-right:4px; }
+.badge.green { background:rgba(34,197,94,.2); color:var(--green); }
+.badge.red { background:rgba(239,68,68,.2); color:var(--red); }
+.badge.blue { background:rgba(59,130,246,.2); color:var(--blue); }
+.badge.orange { background:rgba(245,158,11,.2); color:var(--orange); }
+.badge.purple { background:rgba(139,92,246,.2); color:var(--purple); }
+
+/* Toast */
+.toast {
+  position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+  background:var(--card2); border:1px solid var(--border); color:var(--text);
+  padding:12px 18px; border-radius:10px; font-size:13px; z-index:9999;
+  box-shadow:0 6px 24px rgba(0,0,0,.4); max-width:90%; text-align:center;
+  opacity:0; transition:.25s; pointer-events:none;
+}
+.toast.show { opacity:1; }
+.toast.error { border-color:var(--red); color:var(--red); }
+.toast.success { border-color:var(--green); color:var(--green); }
+</style>
+</head>
+<body>
+
+<header>
+  <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#22c55e"/>
+        <stop offset="1" stop-color="#16a34a"/>
+      </linearGradient>
+    </defs>
+    <path d="M50 6 L86 20 L86 50 C86 72 70 88 50 94 C30 88 14 72 14 50 L14 20 Z"
+          fill="url(#g1)" stroke="#0f8a3d" stroke-width="2"/>
+    <path d="M50 20 L74 29 L74 50 C74 65 63 76 50 81 C37 76 26 65 26 50 L26 29 Z"
+          fill="#0a0e1a" opacity=".35"/>
+    <text x="50" y="60" text-anchor="middle" font-size="24" font-weight="900"
+          fill="#fff" font-family="Arial">CV</text>
+  </svg>
+  <h1>Chad A. V. S</h1>
+</header>
+
+<main>
+  <div class="cards">
+    <div class="card cash">
+      <div class="card-label">💰 صندوق النقد</div>
+      <div class="card-value" id="cashVal">0 ل.س</div>
+      <div class="card-sub">صافي الأرباح: <span id="profitVal">0</span> • خارجي: <span id="extVal">0</span></div>
+    </div>
+    <div class="card savings">
+      <div class="card-label">🏦 بطاقة التوفير</div>
+      <div class="card-value" id="savSyp">0 ل.س</div>
+      <div class="card-value small" id="savUsd">0 $</div>
+    </div>
+    <div class="card cat-total">
+      <div class="card-label">📦 إجمالي الأصناف</div>
+      <div class="card-value" id="catsTotal">0 ل.س</div>
+    </div>
+    <div class="card exchange">
+      <div class="card-label">💱 سعر الصرف (ل.س / $)</div>
+      <input type="number" id="exchangeRate" step="any" inputmode="decimal">
+    </div>
+  </div>
+
+  <div class="grid-actions">
+    <button onclick="openModal('money')"><span class="em">💰</span>إدارة الأموال</button>
+    <button onclick="openModal('expenses')"><span class="em">🧾</span>المصروفات</button>
+    <button onclick="openModal('debts')"><span class="em">🤝</span>الديون</button>
+    <button onclick="openModal('calc')"><span class="em">🔢</span>الحاسبة</button>
+    <button onclick="openModal('backup')"><span class="em">💾</span>النسخ الاحتياطي</button>
+    <button onclick="openModal('admin')"><span class="em">⚙️</span>الإدارة</button>
+  </div>
+</main>
+
+<!-- ================= MODAL: إدارة الأموال ================= -->
+<div class="modal-overlay" id="modal-money">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>💰 إدارة الأموال</h2>
+      <button class="modal-close" onclick="closeModal('money')">×</button>
+    </div>
+    <div class="tabs" data-modal="money">
+      <button data-tab="deposit" class="active">إيداع</button>
+      <button data-tab="cats">الأصناف</button>
+      <button data-tab="savings">سحب توفير</button>
+    </div>
+    <div class="tab-body">
+      <div class="tab-panel active" data-modal="money" data-tab="deposit">
+        <div class="form-group">
+          <label>اختر الصنف</label>
+          <select id="depCatId"></select>
+        </div>
+        <div class="form-group">
+          <label>المبلغ (ل.س)</label>
+          <input type="number" id="depAmount" inputmode="decimal" placeholder="0">
+        </div>
+        <div class="form-group">
+          <label>التاريخ والوقت</label>
+          <input type="datetime-local" id="depDate">
+        </div>
+        <div class="form-group">
+          <label>ملاحظة (اختياري)</label>
+          <input type="text" id="depNote" placeholder="...">
+        </div>
+        <button class="btn primary full" onclick="submitDeposit()">➕ تنفيذ الإيداع</button>
+        <div class="hint">
+          الربح = (المبلغ ÷ 10) × ربح الصنف • التوفير = 20% من الربح • صافي الربح يذهب لصندوق النقد.
+        </div>
+        <hr style="border-color:var(--border);margin:14px 0">
+        <h3 style="font-size:14px;color:var(--muted)">سجل الإيداعات</h3>
+        <div id="depositsList"></div>
+      </div>
+
+      <div class="tab-panel" data-modal="money" data-tab="cats">
+        <div class="form-group">
+          <label>اسم الصنف</label>
+          <input type="text" id="catName" placeholder="مثال: مواد غذائية">
+        </div>
+        <div class="form-group">
+          <label>لون الصنف</label>
+          <input type="color" id="catColor" value="#22c55e">
+        </div>
+        <div class="form-group">
+          <label>ربح لكل 10 ل.س</label>
+          <input type="number" id="catProfit" inputmode="decimal" placeholder="مثال: 3">
+        </div>
+        <button class="btn primary full" onclick="addCategory()">➕ إضافة صنف</button>
+        <div id="catsList" style="margin-top:14px"></div>
+      </div>
+
+      <div class="tab-panel" data-modal="money" data-tab="savings">
+        <div class="form-group">
+          <label>العملة</label>
+          <select id="wdCurrency">
+            <option value="SYP">ليرة سورية</option>
+            <option value="USD">دولار أمريكي</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>المبلغ</label>
+          <input type="number" id="wdAmount" inputmode="decimal" placeholder="0">
+        </div>
+        <div class="form-group">
+          <label>التاريخ والوقت</label>
+          <input type="datetime-local" id="wdDate">
+        </div>
+        <div class="form-group">
+          <label>ملاحظة</label>
+          <input type="text" id="wdNote" placeholder="سحب شخصي">
+        </div>
+        <button class="btn primary full" onclick="submitWithdrawal()">💸 تنفيذ السحب</button>
+        <div id="withdrawalsList" style="margin-top:14px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: المصروفات ================= -->
+<div class="modal-overlay" id="modal-expenses">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>🧾 المصروفات</h2>
+      <button class="modal-close" onclick="closeModal('expenses')">×</button>
+    </div>
+    <div class="tabs" data-modal="expenses">
+      <button data-tab="cat-exp" class="active">مصروف صنف</button>
+      <button data-tab="ext-exp">مصروف خارجي</button>
+      <button data-tab="log">السجل</button>
+    </div>
+    <div class="tab-body">
+      <div class="tab-panel active" data-modal="expenses" data-tab="cat-exp">
+        <div class="form-group">
+          <label>الصنف</label>
+          <select id="expCatId"></select>
+        </div>
+        <div class="form-group">
+          <label>المبلغ</label>
+          <input type="number" id="expCatAmount" inputmode="decimal">
+        </div>
+        <div class="form-group">
+          <label>التاريخ والوقت</label>
+          <input type="datetime-local" id="expCatDate">
+        </div>
+        <div class="form-group">
+          <label>ملاحظة</label>
+          <input type="text" id="expCatNote">
+        </div>
+        <button class="btn primary full" onclick="submitCatExpense()">➖ تنفيذ (من الصنف فقط)</button>
+      </div>
+
+      <div class="tab-panel" data-modal="expenses" data-tab="ext-exp">
+        <div class="form-group">
+          <label>المبلغ</label>
+          <input type="number" id="expExtAmount" inputmode="decimal">
+        </div>
+        <div class="form-group">
+          <label>التاريخ والوقت</label>
+          <input type="datetime-local" id="expExtDate">
+        </div>
+        <div class="form-group">
+          <label>ملاحظة</label>
+          <input type="text" id="expExtNote">
+        </div>
+        <div id="smartBox" style="display:none;margin-top:10px">
+          <div class="hint" style="color:var(--orange)">⚠️ الصندوق لا يكفي. اختر أصنافاً لتغطية العجز:</div>
+          <div id="smartCatsList" style="margin-top:8px"></div>
+        </div>
+        <button class="btn primary full" onclick="submitExtExpense()">➖ تنفيذ (من الصندوق)</button>
+      </div>
+
+      <div class="tab-panel" data-modal="expenses" data-tab="log">
+        <div id="expensesList"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: الديون ================= -->
+<div class="modal-overlay" id="modal-debts">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>🤝 الديون</h2>
+      <button class="modal-close" onclick="closeModal('debts')">×</button>
+    </div>
+    <div class="tabs" data-modal="debts">
+      <button data-tab="new" class="active">إضافة دين</button>
+      <button data-tab="list">قائمة الديون</button>
+    </div>
+    <div class="tab-body">
+      <div class="tab-panel active" data-modal="debts" data-tab="new">
+        <div class="form-group">
+          <label>الاتجاه</label>
+          <select id="debtDirection">
+            <option value="toMe">دين لي (على شخص)</option>
+            <option value="onMe">دين عليي (أنا مدين)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>النوع</label>
+          <select id="debtKind">
+            <option value="personal">شخصي</option>
+            <option value="category">مرتبط بصنف</option>
+          </select>
+        </div>
+        <div class="form-group" id="debtCatWrap" style="display:none">
+          <label>الصنف</label>
+          <select id="debtCatId"></select>
+        </div>
+        <div class="form-group">
+          <label>المبلغ</label>
+          <input type="number" id="debtAmount" inputmode="decimal">
+        </div>
+        <div class="form-group">
+          <label>التاريخ والوقت</label>
+          <input type="datetime-local" id="debtDate">
+        </div>
+        <div class="form-group">
+          <label>ملاحظة</label>
+          <input type="text" id="debtNote">
+        </div>
+        <button class="btn primary full" onclick="submitDebt()">➕ إضافة</button>
+        <div class="hint">
+          • دين لي شخصي: يُخصم من صندوق النقد فوراً، ويُعاد عند السداد.<br>
+          • دين لي مرتبط بصنف: وهمي، عند السداد يُضاف للصنف كإيداع جديد.<br>
+          • دين عليي: وهمي، عند السداد يُخصم من صندوق النقد.
+        </div>
+      </div>
+
+      <div class="tab-panel" data-modal="debts" data-tab="list">
+        <div id="debtsList"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: الحاسبة ================= -->
+<div class="modal-overlay" id="modal-calc">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>🔢 الحاسبة</h2>
+      <button class="modal-close" onclick="closeModal('calc')">×</button>
+    </div>
+    <div class="tab-body">
+      <div class="calc-display" id="calcDisplay">0</div>
+      <div class="calc-grid">
+        <button class="clear" onclick="calcClear()">C</button>
+        <button class="fn" onclick="calcPercent()">%</button>
+        <button class="fn" onclick="calcBack()">⌫</button>
+        <button class="op" onclick="calcSetOp('/')">÷</button>
+        <button onclick="calcDigit('7')">7</button>
+        <button onclick="calcDigit('8')">8</button>
+        <button onclick="calcDigit('9')">9</button>
+        <button class="op" onclick="calcSetOp('*')">×</button>
+        <button onclick="calcDigit('4')">4</button>
+        <button onclick="calcDigit('5')">5</button>
+        <button onclick="calcDigit('6')">6</button>
+        <button class="op" onclick="calcSetOp('-')">−</button>
+        <button onclick="calcDigit('1')">1</button>
+        <button onclick="calcDigit('2')">2</button>
+        <button onclick="calcDigit('3')">3</button>
+        <button class="op" onclick="calcSetOp('+')">+</button>
+        <button onclick="calcDigit('0')" style="grid-column:span 2">0</button>
+        <button onclick="calcDigit('.')">.</button>
+        <button class="eq" onclick="calcEquals()">=</button>
+      </div>
+      <button class="btn ghost full" style="margin-top:12px" onclick="transferCalcToWithdraw()">
+        ↳ ترحيل الناتج لحقل السحب
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: النسخ الاحتياطي ================= -->
 
